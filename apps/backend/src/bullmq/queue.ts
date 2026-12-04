@@ -20,9 +20,7 @@ export const submissionQueue = new Queue("sudmissionqueue", {
         data: job.data,
     })));
 
-    console.log("ACTIVE JOBS:", active.length);
-    console.log("COMPLETED JOBS:", completed.length);
-    console.log("FAILED JOBS:", failed.length);
+   
   return res.json({
     waiting: waiting.length,
     active: active.length,

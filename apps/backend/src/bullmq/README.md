@@ -17,11 +17,11 @@ flowchart TD
     E --> F["PostgreSQL: Fetch exercise expected_output"]
     E --> G["PostgreSQL: Run user SQL in Sandboxed Transaction"]
     G --> H["ALWAYS ROLLBACK (Never commit changes)"]
-    G --> I["Compare actual rows with expected_output"]
+    G --> I["Compare actual rows with the selected test case"]
     I --> J{"Does it match?"}
-    J -- "Yes" --> K["Status: ACCEPTED"]
-    J -- "No" --> L["Status: WRONG_ANSWER"]
-    G -- "SQL Syntax / Execution Error" --> M["Status: RUNTIME_ERROR"]
+    J -- "Yes" --> K["Evaluation: ACCEPTED; submission: SUCCEEDED"]
+    J -- "No" --> L["Evaluation: WRONG_ANSWER; submission: FAILED"]
+    G -- "SQL Syntax / Execution Error" --> M["Evaluation: RUNTIME_ERROR; submission: FAILED"]
     K --> N["Update submissions & exercise_progress tables"]
     L --> N
     M --> N
@@ -46,7 +46,7 @@ const [exercise] = await db
   .from(exercises)
   .where(eq(exercises.id, exerciseId));
 ```
-This loads the question details and its official `expected_output` (JSON array of expected rows).
+The expected rows come from the first test case in `exercise_test_cases`, ordered by `position`. The worker also loads the exercise dataset’s `seed_sql`; it prepares those tables in the query transaction before executing the learner’s SQL.
 
 ---
 
@@ -70,7 +70,7 @@ If validation fails, the worker immediately sets status to `RUNTIME_ERROR` witho
 
 ---
 
-### Step 3: Sandboxed Transaction Execution (`BEGIN` ... `ROLLBACK`)
+### Step 3: Prepare the Exercise Dataset and Execute in a Sandboxed Transaction (`BEGIN` ... `ROLLBACK`)
 
 To ensure that user queries cannot damage or mutate the database, queries are executed inside a **guaranteed rollback transaction**:
 
@@ -79,6 +79,7 @@ const client = await pool.connect();
 try {
   await client.query("BEGIN;");
   await client.query("SET LOCAL statement_timeout = '5000';"); // 5s timeout
+  if (dataset?.seed_sql) await client.query(dataset.seed_sql);
 
   const startTime = performance.now();
   const result = await client.query(submittedSql);
@@ -116,9 +117,9 @@ The worker normalizes these with `normalizeValue()`:
 #### Grading Outcomes & Diagnostic Feedback:
 | Status | Condition | Feedback Provided |
 | :--- | :--- | :--- |
-| **`ACCEPTED`** | Query succeeded and normalized rows match `expected_output` completely. | `error_message: null` |
-| **`WRONG_ANSWER`** | Query ran successfully, but output is incorrect. | Specific feedback generated via `diagnoseMismatch()`: row count difference, missing columns, unexpected columns, or value mismatch at specific row and column. |
-| **`RUNTIME_ERROR`** | Query failed with a SQL syntax error, table not found, or timeout. | Exact PostgreSQL error message, hint, and character position. |
+| **Accepted evaluation** | Query succeeded and normalized rows match the test case output completely. | `error_message: null`; submission status is `SUCCEEDED`. |
+| **Wrong answer** | Query ran successfully, but output is incorrect. | Specific feedback generated via `diagnoseMismatch()`; submission status is `FAILED`. |
+| **Runtime error** | Query failed with a SQL syntax error, missing table, or timeout. | PostgreSQL error message, hint, and character position when available; submission status is `FAILED`. |
 
 ---
 
@@ -127,14 +128,14 @@ The worker normalizes these with `normalizeValue()`:
 Once evaluated, the worker automatically persists the result:
 
 1. **`submissions` table**:
-   - Updates `status` (`ACCEPTED`, `WRONG_ANSWER`, or `RUNTIME_ERROR`).
+   - Updates `status` to `SUCCEEDED` for accepted answers or `FAILED` for wrong answers and runtime errors. The evaluator category is returned separately as `evaluationStatus`.
    - Updates `execution_time_ms`.
    - Stores `error_message` (detailed diagnostic explaining where it went wrong).
    - Stores `actual_output` (the exact JSON rows returned by the user's query).
 
 2. **`exercise_progress` table**:
    - Increments the user's `attempts` count by `1`.
-   - If `ACCEPTED`, marks `is_solved = true` and records `solved_at`.
+   - If accepted, marks `is_solved = true` and records `solved_at`.
 
 ---
 

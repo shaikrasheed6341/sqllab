@@ -5,12 +5,15 @@ import {
   pool,
   submissions,
   exercises,
+  datasets,
+  exerciseTestCases,
   exerciseProgress,
   eq,
   and,
+  asc,
 } from "db";
 
-console.log("Worker file started...");
+
 
 // Helper function to normalize values for safe comparison (Dates, numbers, strings)
 function normalizeValue(val: any): string {
@@ -45,15 +48,19 @@ function rowsMatch(rowA: Record<string, any>, rowB: Record<string, any>): boolea
 }
 
 // Helper function to deep-compare actual query rows with expected output
-function compareOutputs(actualRows: any[], expectedOutput: any): boolean {
+function compareOutputs(
+  actualRows: any[],
+  expectedOutput: any,
+  orderSensitive = false
+): boolean {
   if (!expectedOutput || !Array.isArray(actualRows)) {
-    console.log("Comparison failed: invalid inputs", { actualIsArray: Array.isArray(actualRows), expectedOutput });
+    // console.log("Comparison failed: invalid inputs", { actualIsArray: Array.isArray(actualRows), expectedOutput }); 
     return false;
   }
 
   const expectedRows = Array.isArray(expectedOutput) ? expectedOutput : [expectedOutput];
   if (actualRows.length !== expectedRows.length) {
-    console.log(`Comparison failed: row count mismatch. Actual: ${actualRows.length}, Expected: ${expectedRows.length}`);
+    // console.log(`Comparison failed: row count mismatch. Actual: ${actualRows.length}, Expected: ${expectedRows.length}`);
     return false;
   }
 
@@ -68,6 +75,11 @@ function compareOutputs(actualRows: any[], expectedOutput: any): boolean {
     return true;
   }
 
+  if (orderSensitive) {
+    // console.log("Comparison failed: row ordering mismatch (order_sensitive = true)");
+    return false;
+  }
+
   // 2. Fallback to order-insensitive multiset match (for queries without ORDER BY)
   const remainingExpected = [...expectedRows];
   const multisetMatch = actualRows.every((actRow) => {
@@ -78,7 +90,7 @@ function compareOutputs(actualRows: any[], expectedOutput: any): boolean {
   });
 
   if (!multisetMatch) {
-    console.log("Comparison failed: rows content does not match expected output");
+    // console.log("Comparison failed: rows content does not match expected output");
   }
 
   return multisetMatch;
@@ -214,10 +226,10 @@ export function validateSubmittedSql(rawSql: string): { isValid: boolean; error?
 export const worker = new Worker(
   "sudmissionqueue", // Must match Queue name in queue.ts
   async (job: Job) => {
-    console.log("🔥 JOB RECEIVED!");
-    console.log("Job ID:", job.id);
-    console.log("Job Name:", job.name);
-    console.log("Job Data:", job.data);
+    // console.log("🔥 JOB RECEIVED!");
+    // console.log("Job ID:", job.id);
+    // console.log("Job Name:", job.name);
+    // console.log("Job Data:", job.data);
 
     // Extract fields (supporting both camelCase and snake_case)
     const submissionId = job.data.submission_id || job.data.submissionId;
@@ -226,19 +238,47 @@ export const worker = new Worker(
     const submittedSql = (job.data.submitted_sql || job.data.submittedSql || "").trim();
 
     if (!userId || !submittedSql || !exerciseId) {
-      console.error("Job data is incomplete:", job.data);
+      // console.error("Job data is incomplete:", job.data);
       return { success: false, message: "Job data is incomplete" };
     }
 
-    // 1. Fetch exercise to get expected_output
+    if (submissionId) {
+      await db.update(submissions).set({ status: "RUNNING", error_message: null }).where(eq(submissions.id, submissionId));
+    }
+
+    // 1. Fetch exercise and its test case expected_output
     const [exercise] = await db
       .select()
       .from(exercises)
       .where(eq(exercises.id, exerciseId));
 
     if (!exercise) {
-      console.error(`Exercise with id ${exerciseId} not found`);
+      // console.error(`Exercise with id ${exerciseId} not found`);
+      if (submissionId) await db.update(submissions).set({ status: "FAILED", error_message: `Exercise ${exerciseId} not found` }).where(eq(submissions.id, submissionId));
       return { success: false, message: `Exercise ${exerciseId} not found` };
+    }
+
+    // Each exercise runs against its own dataset. Prepare that dataset in the
+    // same transaction as the answer so seeded tables are available and all
+    // setup changes are rolled back when the submission finishes.
+    const [dataset] = exercise.dataset_id
+      ? await db
+          .select({ seed_sql: datasets.seed_sql })
+          .from(datasets)
+          .where(eq(datasets.id, exercise.dataset_id))
+      : [];
+
+    const [testCase] = await db
+      .select()
+      .from(exerciseTestCases)
+      .where(eq(exerciseTestCases.exercise_id, exerciseId))
+      .orderBy(asc(exerciseTestCases.position))
+      .limit(1);
+
+    if (!testCase) {
+      // console.error(`No test cases found for exercise ${exerciseId}`);
+      if (submissionId) await db.update(submissions).set({ status: "FAILED", error_message: `No test cases found for exercise ${exerciseId}` }).where(eq(submissions.id, submissionId));
+      return { success: false, message: `No test cases found for exercise ${exerciseId}` };
     }
 
     // 2. Validate submitted SQL before executing in DB
@@ -248,7 +288,7 @@ export const worker = new Worker(
     let queryError: string | null = null;
 
     if (!validation.isValid) {
-      console.warn("SQL Validation rejected query:", validation.error);
+      // console.warn("SQL Validation rejected query:", validation.error);
       queryError = validation.error || "Disallowed SQL query";
     } else {
       // 3. Transaction-level execution (NEVER COMMIT, ALWAYS ROLLBACK)
@@ -259,6 +299,10 @@ export const worker = new Worker(
 
         // Set query timeout for safety (5 seconds)
         await client.query("SET LOCAL statement_timeout = '5000';");
+
+        if (dataset?.seed_sql) {
+          await client.query(dataset.seed_sql);
+        }
 
         // Execute user query and measure execution time
         const startTime = performance.now();
@@ -271,9 +315,9 @@ export const worker = new Worker(
           userRows = result?.rows || [];
         }
 
-        console.log(`Query executed in ${executionTimeMs}ms, returned ${userRows.length} rows`);
+        // console.log(`Query executed in ${executionTimeMs}ms, returned ${userRows.length} rows`);
       } catch (error: any) {
-        console.error("SQL Execution error:", error.message);
+        // console.error("SQL Execution error:", error.message);
         let detailedError = error.message || "Failed to execute query";
         if (error.hint) {
           detailedError += ` (Hint: ${error.hint})`;
@@ -287,31 +331,33 @@ export const worker = new Worker(
         try {
           await client.query("ROLLBACK;");
         } catch (rollbackErr) {
-          console.error("Error during rollback:", rollbackErr);
+          // console.error("Error during rollback:", rollbackErr);
         }
         client.release();
       }
     }
 
     // 4. Determine submission status and exact error diagnostics
-    let finalStatus: "ACCEPTED" | "WRONG_ANSWER" | "RUNTIME_ERROR" = "WRONG_ANSWER";
+    let evaluationStatus: "ACCEPTED" | "WRONG_ANSWER" | "RUNTIME_ERROR" = "WRONG_ANSWER";
     let errorMessage: string | null = null;
 
     if (queryError) {
-      finalStatus = "RUNTIME_ERROR";
+      evaluationStatus = "RUNTIME_ERROR";
       errorMessage = queryError;
     } else {
-      const isMatch = compareOutputs(userRows, exercise.expected_output);
+      const orderSensitive = testCase.order_sensitive && !testCase.tolerant;
+      const isMatch = compareOutputs(userRows, testCase.expected_output, orderSensitive);
       if (isMatch) {
-        finalStatus = "ACCEPTED";
+        evaluationStatus = "ACCEPTED";
         errorMessage = null;
       } else {
-        finalStatus = "WRONG_ANSWER";
-        errorMessage = diagnoseMismatch(userRows, exercise.expected_output);
+        evaluationStatus = "WRONG_ANSWER";
+        errorMessage = diagnoseMismatch(userRows, testCase.expected_output);
       }
     }
 
-    console.log(`Evaluation result: status = ${finalStatus}, time = ${executionTimeMs}ms, error = ${errorMessage}`);
+    const finalStatus = evaluationStatus === "ACCEPTED" ? "SUCCEEDED" : "FAILED";
+    // console.log(`Evaluation result: status = ${evaluationStatus}, time = ${executionTimeMs}ms, error = ${errorMessage}`);
 
     // 5. Update the submission record in DB with feedback and output
     if (submissionId) {
@@ -343,9 +389,9 @@ export const worker = new Worker(
           .update(exerciseProgress)
           .set({
             attempts: existingProgress.attempts + 1,
-            is_solved: existingProgress.is_solved || finalStatus === "ACCEPTED",
+            is_solved: existingProgress.is_solved || evaluationStatus === "ACCEPTED",
             solved_at:
-              finalStatus === "ACCEPTED"
+              evaluationStatus === "ACCEPTED"
                 ? existingProgress.solved_at || new Date()
                 : existingProgress.solved_at,
           })
@@ -355,21 +401,22 @@ export const worker = new Worker(
           user_id: userId,
           exercise_id: exerciseId,
           attempts: 1,
-          is_solved: finalStatus === "ACCEPTED",
-          solved_at: finalStatus === "ACCEPTED" ? new Date() : null,
+          is_solved: evaluationStatus === "ACCEPTED",
+          solved_at: evaluationStatus === "ACCEPTED" ? new Date() : null,
         });
       }
     } catch (progressError) {
-      console.error("Failed to update exercise_progress:", progressError);
+      // console.error("Failed to update exercise_progress:", progressError);
     }
 
     return {
       success: true,
       status: finalStatus,
+      evaluationStatus,
       executionTimeMs,
       error_message: errorMessage,
       actualRows: userRows,
-      expectedOutput: exercise.expected_output,
+      expectedOutput: testCase.expected_output,
       error: errorMessage,
     };
   },
@@ -380,21 +427,28 @@ export const worker = new Worker(
 );
 
 worker.on("ready", () => {
-  console.log("Worker is ready and waiting for jobs");
+  // console.log("Worker is ready and waiting for jobs");
 });
 
 worker.on("active", (job) => {
-  console.log("Job became active:", job.id);
+  // console.log("Job became active:", job.id);
 });
 
 worker.on("completed", (job, result) => {
-  console.log(`Job completed: ${job.id}, Status: ${result?.status}`);
+  // console.log(`Job completed: ${job.id}, Status: ${result?.status}`);
 });
 
 worker.on("failed", (job, err) => {
-  console.log("Job failed:", job?.id, err.message);
+  // console.log("Job failed:", job?.id, err.message);
+  const submissionId = job?.data?.submission_id || job?.data?.submissionId;
+  if (submissionId) {
+    void db.update(submissions)
+      .set({ status: "FAILED", error_message: err.message })
+      .where(eq(submissions.id, String(submissionId)))
+      // .catch((dbError) => console.error("Failed to persist worker failure:", dbError));
+  }
 });
 
 worker.on("error", (err) => {
-  console.error("Worker error:", err);
+  // console.error("Worker error:", err);
 });
