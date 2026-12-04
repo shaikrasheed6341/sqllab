@@ -1,0 +1,20 @@
+@import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --font-sans: 'DM Sans', sans-serif;
+  --font-heading: Manrope, sans-serif;
+  --font-mono: 'DM Mono', monospace;
+  --color-brand: #6954d1;
+}
+
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+
+@layer base {
+  :root { @apply scroll-smooth bg-[#f8f8fb] text-[#20202b] antialiased; }
+  * { @apply box-border; }
+  body { @apply m-0 min-h-screen min-w-[320px] font-sans; }
+  button { @apply cursor-pointer; }
+  a { @apply text-inherit no-underline; }
+  ::selection { @apply bg-violet-100 text-violet-950; }
+}
