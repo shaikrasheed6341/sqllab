@@ -1,9 +1,17 @@
+import "dotenv/config";
 import express from "express";
 import userroute from "./routes/user.js";
 import lessonroute from "./routes/lesson.js";
 import exerciseroute from "./routes/exercise.js";
 import sudmissionroute from "./routes/sudmission.js";
 import queueroute from "./routes/queue.js";
+import cheetsheetroute from "./routes/cheetsheet.js";
+import authroute from "./routes/auth.js";
+import cors from "cors";
+import dotenv from "dotenv";
+
+dotenv.config();
+
 const app = express();
 
 // CORS middleware
@@ -17,7 +25,11 @@ app.use((req, res, next) => {
   next();
 });
 
+app.use(cors({origin:process.env.FRONTEND_URL}));
+
 app.use(express.json());
+
+app.use("/auth", authroute);
 
 // User routes (support both singular and plural)
 app.use("/user", userroute);
@@ -33,8 +45,10 @@ app.use("/exercises", exerciseroute);
 
 // Submission routes (support both correct spelling and user typo)
 app.use("/submission", sudmissionroute);
+app.use("/api/submissions", sudmissionroute);
 
 app.use("/queue", queueroute);
+app.use("/sheet", cheetsheetroute);
 
 
 // Health check routes
@@ -55,7 +69,6 @@ app.use((req, res) => {
 
 // Error handling middleware
 app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
-  console.error("Unhandled error:", err);
   res.status(500).json({
     success: false,
     message: "Internal server error",
