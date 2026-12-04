@@ -16,9 +16,9 @@ router.post("/", sudmitted);
 router.get("/status", status);
 router.get("/staus", status);
 router.get("/status/:id", status);
+router.get("/:submissionId", getSubmissionById);
 
 // Standard REST endpoints
 router.get("/", getAllSubmissions);
-router.get("/:id", getSubmissionById);
 
 export default router;
