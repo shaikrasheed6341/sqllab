@@ -9,10 +9,12 @@ import { fileURLToPath } from "url";
 import * as userSchema from "./schema/user.js";
 import * as lessonSchema from "./schema/lesson.js";
 import * as exercisesSchema from "./schema/exercises.js";
+import * as exerciseTestCasesSchema from "./schema/exercise_test_cases.js";
 import * as datasetsSchema from "./schema/datasets.js";
 import * as submissionsSchema from "./schema/submissions.js";
 import * as userProgressSchema from "./schema/user_progress.js";
 import * as exerciseProgressSchema from "./schema/exercise_progress.js";
+import * as sqlCheatSheetsSchema from "./schema/sql_cheat_sheets.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__dirname, "../.env") });
@@ -22,10 +24,12 @@ export const schema = {
   ...userSchema,
   ...lessonSchema,
   ...exercisesSchema,
+  ...exerciseTestCasesSchema,
   ...datasetsSchema,
   ...submissionsSchema,
   ...userProgressSchema,
   ...exerciseProgressSchema,
+  ...sqlCheatSheetsSchema,
 };
 
 export const pool = new Pool({

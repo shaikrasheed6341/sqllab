@@ -1,0 +1,832 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "c5c3167f-6e7e-4e0b-bad8-d6e98515c5b8",
+  "prevIds": [
+    "e6a41dc9-f804-4e97-8ae3-23fe61d36a7a"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_enum",
+      "statementTarget": [
+        "enum",
+        "public",
+        "exercise_type"
+      ],
+      "writes": [
+        "s|enum|public.exercise_type",
+        "n|enum|public.exercise_type",
+        "e|enum|public.exercise_type",
+        "n|type|public.exercise_type"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "exercise_test_cases"
+      ],
+      "writes": [
+        "s|tbl|public.exercise_test_cases",
+        "n|tbl|public.exercise_test_cases",
+        "e|tbl|public.exercise_test_cases",
+        "n|rel|public.exercise_test_cases",
+        "n|type|public.exercise_test_cases",
+        "n|rel|public.exercise_test_cases_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "exercises",
+        "title"
+      ],
+      "writes": [
+        "s|col|public.exercises.title",
+        "n|col|public.exercises.title",
+        "e|col|public.exercises.title"
+      ],
+      "reads": [
+        "n|tbl|public.exercises",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "exercises",
+        "slug"
+      ],
+      "writes": [
+        "s|col|public.exercises.slug",
+        "n|col|public.exercises.slug",
+        "e|col|public.exercises.slug"
+      ],
+      "reads": [
+        "n|tbl|public.exercises",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "exercises",
+        "instructions"
+      ],
+      "writes": [
+        "s|col|public.exercises.instructions",
+        "n|col|public.exercises.instructions",
+        "e|col|public.exercises.instructions"
+      ],
+      "reads": [
+        "n|tbl|public.exercises",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "exercises",
+        "starter_sql"
+      ],
+      "writes": [
+        "s|col|public.exercises.starter_sql",
+        "n|col|public.exercises.starter_sql",
+        "e|col|public.exercises.starter_sql"
+      ],
+      "reads": [
+        "n|tbl|public.exercises",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "exercises",
+        "hints"
+      ],
+      "writes": [
+        "s|col|public.exercises.hints",
+        "n|col|public.exercises.hints",
+        "e|col|public.exercises.hints"
+      ],
+      "reads": [
+        "n|tbl|public.exercises",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "exercises",
+        "solution_sql"
+      ],
+      "writes": [
+        "s|col|public.exercises.solution_sql",
+        "n|col|public.exercises.solution_sql",
+        "e|col|public.exercises.solution_sql"
+      ],
+      "reads": [
+        "n|tbl|public.exercises",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "exercises",
+        "explanation"
+      ],
+      "writes": [
+        "s|col|public.exercises.explanation",
+        "n|col|public.exercises.explanation",
+        "e|col|public.exercises.explanation"
+      ],
+      "reads": [
+        "n|tbl|public.exercises",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "exercises",
+        "exercise_type"
+      ],
+      "writes": [
+        "s|col|public.exercises.exercise_type",
+        "n|col|public.exercises.exercise_type",
+        "e|col|public.exercises.exercise_type"
+      ],
+      "reads": [
+        "n|tbl|public.exercises",
+        "n|sch|public",
+        "n|enum|public.exercise_type"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "exercises",
+        "difficulty"
+      ],
+      "writes": [
+        "s|col|public.exercises.difficulty",
+        "n|col|public.exercises.difficulty",
+        "e|col|public.exercises.difficulty"
+      ],
+      "reads": [
+        "n|tbl|public.exercises",
+        "n|sch|public",
+        "n|enum|public.difficulty"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "exercises",
+        "status"
+      ],
+      "writes": [
+        "s|col|public.exercises.status",
+        "n|col|public.exercises.status",
+        "e|col|public.exercises.status"
+      ],
+      "reads": [
+        "n|tbl|public.exercises",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "exercises",
+        "updated_at"
+      ],
+      "writes": [
+        "s|col|public.exercises.updated_at",
+        "n|col|public.exercises.updated_at",
+        "e|col|public.exercises.updated_at"
+      ],
+      "reads": [
+        "n|tbl|public.exercises",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "submissions",
+        "error_message"
+      ],
+      "writes": [
+        "s|col|public.submissions.error_message",
+        "n|col|public.submissions.error_message",
+        "e|col|public.submissions.error_message"
+      ],
+      "reads": [
+        "n|tbl|public.submissions",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "submissions",
+        "actual_output"
+      ],
+      "writes": [
+        "s|col|public.submissions.actual_output",
+        "n|col|public.submissions.actual_output",
+        "e|col|public.submissions.actual_output"
+      ],
+      "reads": [
+        "n|tbl|public.submissions",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "drop_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "exercises",
+        "expected_output"
+      ],
+      "writes": [
+        "s|col|public.exercises.expected_output",
+        "n|col|public.exercises.expected_output",
+        "e|col|public.exercises.expected_output"
+      ],
+      "reads": [
+        "n|tbl|public.exercises",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_unique",
+      "statementTarget": [
+        "table",
+        "public",
+        "exercises"
+      ],
+      "writes": [
+        "s|uq|public.exercises.exercises_slug_key",
+        "n|uq|public.exercises.exercises_slug_key",
+        "e|uq|public.exercises.exercises_slug_key",
+        "n|con|public.exercises.exercises_slug_key",
+        "n|rel|public.exercises_slug_key"
+      ],
+      "reads": [
+        "n|tbl|public.exercises",
+        "n|sch|public",
+        "n|col|public.exercises.slug"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "exercise_test_cases"
+      ],
+      "writes": [
+        "s|fk|public.exercise_test_cases.exercise_test_cases_exercise_id_exercises_id_fkey",
+        "n|fk|public.exercise_test_cases.exercise_test_cases_exercise_id_exercises_id_fkey",
+        "e|fk|public.exercise_test_cases.exercise_test_cases_exercise_id_exercises_id_fkey",
+        "n|con|public.exercise_test_cases.exercise_test_cases_exercise_id_exercises_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.exercise_test_cases",
+        "n|sch|public",
+        "n|tbl|public.exercises",
+        "n|sch|public",
+        "n|col|public.exercise_test_cases.exercise_id",
+        "n|col|public.exercises.id",
+        "e|uniqueness|public.exercises.id"
+      ]
+    },
+    {
+      "statementType": "recreate_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "exercises"
+      ],
+      "writes": [
+        "s|fk|public.exercises.exercises_lesson_id_lessons_id_fkey",
+        "n|fk|public.exercises.exercises_lesson_id_lessons_id_fkey",
+        "e|fk|public.exercises.exercises_lesson_id_lessons_id_fkey",
+        "n|con|public.exercises.exercises_lesson_id_lessons_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.exercises",
+        "n|sch|public",
+        "n|tbl|public.lessons",
+        "n|sch|public",
+        "n|col|public.exercises.lesson_id",
+        "n|col|public.lessons.id",
+        "e|uniqueness|public.lessons.id"
+      ],
+      "sqlHash": "a717257f820975b3"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "exercise_test_cases",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "exercise_type",
+        "values": [
+          "QUERY",
+          "DDL",
+          "DML",
+          "TRANSACTION",
+          "INDEX",
+          "FUNCTION",
+          "PROCEDURE",
+          "TRIGGER"
+        ],
+        "entityType": "enums"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "exercise_test_cases",
+        "name": "id",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": {
+          "type": "always",
+          "name": "exercise_test_cases_id_seq",
+          "increment": "1",
+          "startWith": "1",
+          "minValue": "1",
+          "maxValue": "2147483647",
+          "cache": 1,
+          "cycle": false
+        },
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "exercise_test_cases",
+        "name": "exercise_id",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "exercise_test_cases",
+        "name": "input_sql",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "exercise_test_cases",
+        "name": "expected_output",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "exercise_test_cases",
+        "name": "expected_schema_state",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "exercise_test_cases",
+        "name": "expected_data_state",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "exercise_test_cases",
+        "name": "expected_error",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "exercise_test_cases",
+        "name": "is_hidden",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "exercise_test_cases",
+        "name": "position",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "exercise_test_cases",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "exercises",
+        "name": "title",
+        "type": "varchar(200)",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "exercises",
+        "name": "slug",
+        "type": "varchar(200)",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "exercises",
+        "name": "instructions",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "exercises",
+        "name": "starter_sql",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "exercises",
+        "name": "hints",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "exercises",
+        "name": "solution_sql",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "exercises",
+        "name": "explanation",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "exercises",
+        "name": "exercise_type",
+        "type": "exercise_type",
+        "typeSchema": "public",
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'QUERY'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "exercises",
+        "name": "difficulty",
+        "type": "difficulty",
+        "typeSchema": "public",
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'EASY'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "exercises",
+        "name": "status",
+        "type": "varchar(20)",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'DRAFT'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "exercises",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "submissions",
+        "name": "error_message",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "submissions",
+        "name": "actual_output",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "exercise_test_cases",
+        "name": "exercise_test_cases_exercise_id_exercises_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "exercise_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "exercises",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "exercise_test_cases",
+        "name": "exercise_test_cases_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "exercises",
+        "name": "exercises_slug_key",
+        "nameExplicit": false,
+        "columns": [
+          "slug"
+        ],
+        "nullsNotDistinct": false,
+        "entityType": "uniques"
+      }
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"exercises\",\"expected_output\"]"
+    },
+    {
+      "op": "alter",
+      "key": "fks\u0000[\"public\",\"exercises\",\"exercises_lesson_id_lessons_id_fkey\"]",
+      "set": {
+        "onDelete": "CASCADE"
+      }
+    }
+  ]
+}

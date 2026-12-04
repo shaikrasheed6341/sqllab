@@ -1,12 +1,306 @@
+import fs from "fs";
+import path from "path";
+import vm from "vm";
+import { fileURLToPath } from "url";
 import { db, pool, closeDb } from "./db.js";
 import { user } from "./schema/user.js";
 import { datasets } from "./schema/datasets.js";
 import { lessons } from "./schema/lesson.js";
 import { exercises } from "./schema/exercises.js";
-import { eq, or, and } from "drizzle-orm";
+import { exerciseTestCases } from "./schema/exercise_test_cases.js";
+import { eq, and, or } from "drizzle-orm";
+import { seedBeginnerQuestions } from "./quationseed.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+interface RawQuestion {
+  topic: string;
+  title: string;
+  prompt: string;
+  hint: string;
+  sol: string;
+  order?: boolean;
+  tolerant?: boolean;
+  t100?: boolean;
+}
+
+const BANKING_TABLES = new Set([
+  "customers",
+  "accounts",
+  "transactions",
+  "payments",
+  "clicks",
+  "applications",
+]);
+
+const COMPANY_TABLES = new Set([
+  "departments",
+  "employees",
+  "employees_archive",
+  "products",
+  "orders",
+  "order_items",
+  "salary_history",
+  "logins",
+  "bookings",
+]);
+
+function slugify(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+function cleanPromptHtml(htmlPrompt: string): string {
+  return htmlPrompt
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<code>([\s\S]*?)<\/code>/gi, "`$1`")
+    .replace(/<em>([\s\S]*?)<\/em>/gi, "*$1*")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&")
+    .trim();
+}
+
+function getTopicDifficulty(topic: string): "EASY" | "MEDIUM" | "HARD" {
+  const easyTopics = new Set([
+    "Basics and filtering",
+    "Aggregates",
+    "GROUP BY and HAVING",
+    "CASE WHEN",
+    "Dates",
+  ]);
+  const mediumTopics = new Set([
+    "Joins",
+    "Subqueries and CTEs",
+    "Bonus drills (mixed difficulty)",
+    "Top 100 - Joins and self-joins",
+    "Top 100 - Anti-joins and missing data",
+    "Top 100 - Aggregation and HAVING",
+    "Top 100 - Conditional aggregation and pivots",
+    "Top 100 - Dates and time",
+    "Top 100 - Above-average and subqueries",
+    "Top 100 - Duplicates and data quality",
+  ]);
+
+  if (easyTopics.has(topic)) return "EASY";
+  if (mediumTopics.has(topic)) return "MEDIUM";
+  return "HARD";
+}
+
+function replaceSqlFunction(
+  sqlText: string,
+  funcName: string,
+  replacer: (args: string[]) => string
+): string {
+  const re = new RegExp(`\\b${funcName}\\s*\\(`, "gi");
+  let out = "";
+  let lastIdx = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = re.exec(sqlText)) !== null) {
+    out += sqlText.slice(lastIdx, match.index);
+    let i = re.lastIndex;
+    let depth = 1;
+    const args: string[] = [];
+    let argStart = i;
+    let inSingle = false;
+
+    while (i < sqlText.length && depth > 0) {
+      const ch = sqlText[i];
+      if (ch === "'" && sqlText[i - 1] !== "\\") {
+        inSingle = !inSingle;
+      }
+      if (!inSingle) {
+        if (ch === "(") {
+          depth++;
+        } else if (ch === ")") {
+          depth--;
+          if (depth === 0) {
+            args.push(sqlText.slice(argStart, i).trim());
+            break;
+          }
+        } else if (ch === "," && depth === 1) {
+          args.push(sqlText.slice(argStart, i).trim());
+          argStart = i + 1;
+        }
+      }
+      i++;
+    }
+
+    const processedArgs = args.map((arg) => toPostgresSql(arg));
+    out += replacer(processedArgs);
+    lastIdx = i + 1;
+    re.lastIndex = lastIdx;
+  }
+
+  out += sqlText.slice(lastIdx);
+  return out;
+}
+
+function toPostgresSql(sqlText: string): string {
+  let q = sqlText;
+
+  q = replaceSqlFunction(q, "DATE_ADD", ([d = "", interval = ""]) => {
+    const m = interval.match(/INTERVAL\s+(\d+)\s+(DAY|MONTH|YEAR)S?/i);
+    if (!m) return `DATE_ADD(${d}, ${interval})`;
+    return `((${d})::date + INTERVAL '${m[1]} ${m[2]!.toLowerCase()}')::date`;
+  });
+
+  q = replaceSqlFunction(q, "DATE_SUB", ([d = "", interval = ""]) => {
+    const m = interval.match(/INTERVAL\s+(\d+)\s+(DAY|MONTH|YEAR)S?/i);
+    if (!m) return `DATE_SUB(${d}, ${interval})`;
+    return `((${d})::date - INTERVAL '${m[1]} ${m[2]!.toLowerCase()}')::date`;
+  });
+
+  q = replaceSqlFunction(q, "DATE_FORMAT", ([d = "", fmt = "''"]) => {
+    const pgFmt = fmt.replace(/%Y/g, "YYYY").replace(/%m/g, "MM").replace(/%d/g, "DD");
+    return `TO_CHAR((${d})::date, ${pgFmt})`;
+  });
+
+  q = replaceSqlFunction(q, "DATEDIFF", ([a = "", b = ""]) => `((${a})::date - (${b})::date)`);
+  q = replaceSqlFunction(q, "YEAR", ([d = ""]) => `EXTRACT(YEAR FROM (${d})::date)::int`);
+  q = replaceSqlFunction(q, "MONTH", ([d = ""]) => `EXTRACT(MONTH FROM (${d})::date)::int`);
+  q = replaceSqlFunction(q, "DAY", ([d = ""]) => `EXTRACT(DAY FROM (${d})::date)::int`);
+  q = replaceSqlFunction(q, "QUARTER", ([d = ""]) => `EXTRACT(QUARTER FROM (${d})::date)::int`);
+  q = replaceSqlFunction(q, "DAYNAME", ([d = ""]) => `TRIM(TO_CHAR((${d})::date, 'Day'))`);
+  q = replaceSqlFunction(q, "GROUP_CONCAT", ([col = ""]) => `STRING_AGG(${col}, ',')`);
+  q = replaceSqlFunction(q, "SUBSTR", (args) => {
+    if (args.length === 2 && args[1] === "-1") {
+      return `RIGHT(${args[0]}, 1)`;
+    }
+    return `SUBSTR(${args.join(", ")})`;
+  });
+
+  // PostgreSQL PERCENT_RANK() returns double precision; cast to numeric when inside ROUND(..., n)
+  q = q.replace(
+    /ROUND\s*\(\s*(PERCENT_RANK\s*\(\s*\)\s*OVER\s*\([^)]*\))\s*,/gi,
+    "ROUND(($1)::numeric,"
+  );
+
+  return q;
+}
+
+function sqlLiteral(val: unknown): string {
+  if (val === null || val === undefined) return "NULL";
+  if (typeof val === "number") return String(val);
+  return `'${String(val).replace(/'/g, "''")}'`;
+}
+
+function buildInsertSql(tableName: string, rows: unknown[][]): string {
+  if (rows.length === 0) return "";
+  const valueLines = rows.map((row) => `(${row.map(sqlLiteral).join(", ")})`);
+  return `INSERT INTO ${tableName} VALUES\n${valueLines.join(",\n")};`;
+}
+
+function extractFromIndexHtml() {
+  const htmlPath = path.resolve(__dirname, "index.html");
+  const html = fs.readFileSync(htmlPath, "utf8");
+
+  const seedStart = html.indexOf("function seedDatabase(SQL){");
+  const seedEnd = html.indexOf("/* MySQL compatibility functions */");
+  if (seedStart === -1 || seedEnd === -1) {
+    throw new Error("Could not locate seedDatabase function in index.html");
+  }
+  const seedFnBody = `${html.slice(seedStart, seedEnd)}\n}`;
+
+  const capturedDDL: string[] = [];
+  const capturedRows: Record<string, unknown[][]> = {};
+
+  const mockDb = {
+    run(sqlText: string) {
+      capturedDDL.push(sqlText);
+    },
+    prepare(sqlText: string) {
+      const m = sqlText.match(/INSERT INTO (\w+)/);
+      const tbl = m![1]!;
+      capturedRows[tbl] = [];
+      return {
+        run(row: unknown[]) {
+          capturedRows[tbl]!.push(row);
+        },
+        free() {},
+      };
+    },
+  };
+
+  const sandbox = {
+    SQL: {
+      Database: function () {
+        return mockDb;
+      },
+    },
+  };
+  vm.runInNewContext(`let db;\n${seedFnBody}\nseedDatabase(SQL);`, sandbox);
+
+  const qMatch = html.match(/const QUESTIONS=\[([\s\S]*?)\n\];/);
+  if (!qMatch) {
+    throw new Error("Could not locate QUESTIONS array in index.html");
+  }
+  const questions = vm.runInNewContext(`[${qMatch[1]}]`) as RawQuestion[];
+
+  // Convert SQLite DDL to PostgreSQL DDL
+  const pgCreateStatements = capturedDDL
+    .join("\n")
+    .split(";")
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((stmt) =>
+      stmt
+        .replace(/(\w+_date|hire_date|start_date|end_date)\s+TEXT/gi, "$1 DATE")
+        .replace(/\bREAL\b/gi, "NUMERIC(12, 2)")
+    );
+
+  const tableCreateMap: Record<string, string> = {};
+  for (const stmt of pgCreateStatements) {
+    const m = stmt.match(/CREATE TABLE\s+(\w+)/i);
+    if (m) {
+      tableCreateMap[m[1]!] = `${stmt};`;
+    }
+  }
+
+  return { tableCreateMap, capturedRows, questions };
+}
+
+function buildDatasetSql(
+  tableNames: string[],
+  tableCreateMap: Record<string, string>,
+  capturedRows: Record<string, unknown[][]>
+): string {
+  const parts: string[] = [];
+  for (const tbl of tableNames) {
+    parts.push(`DROP TABLE IF EXISTS ${tbl} CASCADE;`);
+    if (tableCreateMap[tbl]) {
+      parts.push(tableCreateMap[tbl]!);
+    }
+    if (capturedRows[tbl]) {
+      parts.push(buildInsertSql(tbl, capturedRows[tbl]!));
+    }
+  }
+  return parts.join("\n\n");
+}
+
+function detectDatasetName(pgSql: string): string {
+  const lower = pgSql.toLowerCase();
+  const usesBanking = [...BANKING_TABLES].some((t) => new RegExp(`\\b${t}\\b`).test(lower));
+  const usesCompany = [...COMPANY_TABLES].some((t) => new RegExp(`\\b${t}\\b`).test(lower));
+
+  if (usesBanking && usesCompany) {
+    return "SQL Practice Lab (Full Schema)";
+  }
+  if (usesBanking) {
+    return "Banking & Payments";
+  }
+  if (usesCompany) {
+    return "Company & E-Commerce";
+  }
+  return "SQL Practice Lab (Full Schema)";
+}
 
 async function seed() {
-  console.log("🌱 Starting SQLLab database seed...\n");
+  console.log("🌱 Starting SQLLab full database seed from index.html...\n");
 
   try {
     // 1. Seed Users
@@ -29,109 +323,58 @@ async function seed() {
       },
     ];
 
-    const seededUsers = [];
     for (const u of sampleUsers) {
       const [existing] = await db.select().from(user).where(eq(user.email, u.email));
       if (!existing) {
-        const [created] = await db.insert(user).values(u).returning();
-        seededUsers.push(created);
+        await db.insert(user).values(u);
         console.log(`   + Created user: ${u.email} (${u.role})`);
       } else {
-        seededUsers.push(existing);
         console.log(`   = User already exists: ${u.email}`);
       }
     }
 
-    // 2. Seed Datasets (and run seed_sql to create real beginner practice tables)
-    console.log("\n📊 Seeding datasets & practice tables...");
-    const sampleDatasets = [
-      {
-        name: "Company Employees",
-        description: "A beginner-friendly dataset containing employee names, departments, salaries, and hire dates.",
-        seed_sql: `
-DROP TABLE IF EXISTS employees CASCADE;
-CREATE TABLE employees (
-  id SERIAL PRIMARY KEY,
-  name VARCHAR(100) NOT NULL,
-  department VARCHAR(50) NOT NULL,
-  salary INT NOT NULL,
-  hire_date DATE NOT NULL
-);
+    // 2. Extract practice tables and questions from index.html
+    console.log("\n📦 Extracting tables and 156 questions from index.html...");
+    const { tableCreateMap, capturedRows, questions } = extractFromIndexHtml();
+    const allTableNames = Object.keys(capturedRows);
+    console.log(`   Found ${allTableNames.length} practice tables and ${questions.length} questions.`);
 
-INSERT INTO employees (name, department, salary, hire_date) VALUES
-('John Doe', 'Engineering', 85000, '2021-03-15'),
-('Jane Smith', 'Engineering', 95000, '2020-06-01'),
-('Michael Brown', 'Marketing', 62000, '2019-11-20'),
-('Emily Davis', 'Marketing', 58000, '2022-01-10'),
-('David Wilson', 'HR', 55000, '2018-04-23'),
-('Sarah Johnson', 'HR', 60000, '2020-09-12'),
-('Robert Taylor', 'Sales', 72000, '2021-08-30'),
-('Olivia Martinez', 'Sales', 68000, '2022-05-14');
-        `.trim(),
+    const bankingTableList = allTableNames.filter((t) => BANKING_TABLES.has(t));
+    const companyTableList = allTableNames.filter((t) => COMPANY_TABLES.has(t));
+
+    // Seed practice tables directly into Postgres cleanly
+    console.log("\n🗄️  Creating and populating practice tables in PostgreSQL...");
+    const fullSeedSql = buildDatasetSql(allTableNames, tableCreateMap, capturedRows);
+    await pool.query(fullSeedSql);
+    for (const tbl of allTableNames) {
+      console.log(`   + Seeded table "${tbl}" (${capturedRows[tbl]!.length} rows)`);
+    }
+
+    // 3. Seed Datasets metadata
+    console.log("\n📊 Seeding datasets metadata...");
+    const datasetConfigs = [
+      {
+        name: "Banking & Payments",
+        description:
+          "Customer banking dataset with customers, accounts, transactions, payments, clicks, and applications.",
+        seed_sql: buildDatasetSql(bankingTableList, tableCreateMap, capturedRows),
       },
       {
-        name: "Store Products",
-        description: "An e-commerce catalog dataset with product categories, prices, and available stock.",
-        seed_sql: `
-DROP TABLE IF EXISTS products CASCADE;
-CREATE TABLE products (
-  id SERIAL PRIMARY KEY,
-  name VARCHAR(100) NOT NULL,
-  category VARCHAR(50) NOT NULL,
-  price NUMERIC(10, 2) NOT NULL,
-  stock_quantity INT NOT NULL
-);
-
-INSERT INTO products (name, category, price, stock_quantity) VALUES
-('Wireless Mouse', 'Electronics', 29.99, 150),
-('Mechanical Keyboard', 'Electronics', 89.99, 75),
-('USB-C Cable', 'Electronics', 12.99, 300),
-('Coffee Mug', 'Kitchen', 14.99, 120),
-('Stainless Steel Water Bottle', 'Kitchen', 24.99, 85),
-('Desk Lamp', 'Office Supplies', 34.99, 45),
-('Notebook & Pen Set', 'Office Supplies', 9.99, 200);
-        `.trim(),
+        name: "Company & E-Commerce",
+        description:
+          "Company and e-commerce dataset with departments, employees, employees_archive, products, orders, order_items, salary_history, logins, and bookings.",
+        seed_sql: buildDatasetSql(companyTableList, tableCreateMap, capturedRows),
       },
       {
-        name: "Customers and Orders",
-        description: "Relational tables for practicing SQL JOIN operations between customers and order records.",
-        seed_sql: `
-DROP TABLE IF EXISTS orders CASCADE;
-DROP TABLE IF EXISTS customers CASCADE;
-
-CREATE TABLE customers (
-  id SERIAL PRIMARY KEY,
-  full_name VARCHAR(100) NOT NULL,
-  country VARCHAR(50) NOT NULL
-);
-
-CREATE TABLE orders (
-  id SERIAL PRIMARY KEY,
-  customer_id INT REFERENCES customers(id),
-  order_date DATE NOT NULL,
-  total_amount NUMERIC(10, 2) NOT NULL
-);
-
-INSERT INTO customers (full_name, country) VALUES
-('Alice Walker', 'USA'),
-('Bruno Silva', 'Brazil'),
-('Chloe Dupont', 'France'),
-('Daiki Sato', 'Japan');
-
-INSERT INTO orders (customer_id, order_date, total_amount) VALUES
-(1, '2023-01-15', 120.50),
-(1, '2023-02-20', 85.00),
-(2, '2023-03-05', 310.20),
-(3, '2023-04-12', 45.90);
-        `.trim(),
+        name: "SQL Practice Lab (Full Schema)",
+        description:
+          "Complete 15-table SQL Practice Lab database combining Banking & Payments and Company & E-Commerce schemas.",
+        seed_sql: fullSeedSql,
       },
     ];
 
     const seededDatasets: Record<string, string> = {};
-    for (const d of sampleDatasets) {
-      // Execute the SQL so the practice tables exist in Postgres for the user to query
-      await pool.query(d.seed_sql);
-
+    for (const d of datasetConfigs) {
       const [existing] = await db.select().from(datasets).where(eq(datasets.name, d.name));
       if (!existing) {
         const [created] = await db
@@ -145,235 +388,197 @@ INSERT INTO orders (customer_id, order_date, total_amount) VALUES
         if (created) {
           seededDatasets[d.name] = created.id;
         }
-        console.log(`   + Created dataset & practice table: "${d.name}"`);
+        console.log(`   + Created dataset: "${d.name}"`);
       } else {
-        // Update seed_sql in case it changed
-        await db.update(datasets).set({ seed_sql: d.seed_sql, description: d.description }).where(eq(datasets.id, existing.id));
+        await db
+          .update(datasets)
+          .set({ seed_sql: d.seed_sql, description: d.description })
+          .where(eq(datasets.id, existing.id));
         seededDatasets[d.name] = existing.id;
-        console.log(`   = Updated dataset & refreshed practice table: "${d.name}"`);
+        console.log(`   = Updated dataset: "${d.name}"`);
       }
     }
 
-    // 3. Seed Lessons
-    console.log("\n📚 Seeding lessons...");
-    const sampleLessons = [
-      {
-        title: "Lesson 1: Introduction to SELECT",
-        slug: "intro-to-select",
-        description: "Learn how to use SELECT to fetch columns and rows from a database table.",
-        difficulty: "EASY" as const,
-        status: "PUBLISHED",
-        position: 1,
-      },
-      {
-        title: "Lesson 2: Filtering Data with WHERE",
-        slug: "filtering-with-where",
-        description: "Filter query results to match exact conditions using equality and comparison operators.",
-        difficulty: "EASY" as const,
-        status: "PUBLISHED",
-        position: 2,
-      },
-      {
-        title: "Lesson 3: Sorting Results with ORDER BY",
-        slug: "sorting-with-order-by",
-        description: "Organize output in ascending (ASC) and descending (DESC) order by one or more columns.",
-        difficulty: "EASY" as const,
-        status: "PUBLISHED",
-        position: 3,
-      },
-      {
-        title: "Lesson 4: Aggregations: COUNT, SUM, and AVG",
-        slug: "sql-aggregations",
-        description: "Calculate summary statistics across rows using SQL aggregate functions and GROUP BY.",
-        difficulty: "MEDIUM" as const,
-        status: "PUBLISHED",
-        position: 4,
-      },
-      {
-        title: "Lesson 5: Joining Tables with INNER JOIN",
-        slug: "joining-tables-with-inner-join",
-        description: "Combine data from related tables using primary and foreign keys.",
-        difficulty: "MEDIUM" as const,
-        status: "PUBLISHED",
-        position: 5,
-      },
-    ];
+    // 4. Seed Lessons (unique topics in order of appearance)
+    console.log("\n📚 Seeding lessons from question topics...");
+    const uniqueTopics: string[] = [];
+    for (const q of questions) {
+      if (!uniqueTopics.includes(q.topic)) {
+        uniqueTopics.push(q.topic);
+      }
+    }
 
     const seededLessons: Record<string, number> = {};
-    for (const l of sampleLessons) {
+    for (let i = 0; i < uniqueTopics.length; i++) {
+      const topicTitle = uniqueTopics[i]!;
+      const topicSlug = slugify(topicTitle);
+      const difficulty = getTopicDifficulty(topicTitle);
+      const countInTopic = questions.filter((q) => q.topic === topicTitle).length;
+      const description = `Practice ${countInTopic} curated SQL interview problems covering ${topicTitle}.`;
+
       const [existing] = await db
         .select()
         .from(lessons)
-        .where(or(eq(lessons.title, l.title), eq(lessons.slug, l.slug)));
+        .where(or(eq(lessons.slug, topicSlug), eq(lessons.title, topicTitle)));
 
       if (!existing) {
-        const [created] = await db.insert(lessons).values(l).returning();
+        const [created] = await db
+          .insert(lessons)
+          .values({
+            title: topicTitle,
+            slug: topicSlug,
+            description,
+            difficulty,
+            status: "PUBLISHED",
+            position: i + 1,
+          })
+          .returning();
         if (created) {
-          seededLessons[l.slug] = created.id;
+          seededLessons[topicTitle] = created.id;
         }
-        console.log(`   + Created lesson: "${l.title}" [${l.difficulty}]`);
+        console.log(`   + Created lesson #${i + 1}: "${topicTitle}" [${difficulty}]`);
       } else {
-        seededLessons[l.slug] = existing.id;
-        console.log(`   = Lesson already exists: "${l.title}"`);
+        await db
+          .update(lessons)
+          .set({
+            title: topicTitle,
+            slug: topicSlug,
+            description,
+            difficulty,
+            status: "PUBLISHED",
+            position: i + 1,
+            updated_at: new Date(),
+          })
+          .where(eq(lessons.id, existing.id));
+        seededLessons[topicTitle] = existing.id;
+        console.log(`   = Updated lesson #${i + 1}: "${topicTitle}"`);
       }
     }
 
-    // 4. Seed Exercises (tailored for beginners to see sample data and practice)
-    console.log("\n✏️  Seeding beginner exercises...");
-    const empDatasetId = seededDatasets["Company Employees"]!;
-    const prodDatasetId = seededDatasets["Store Products"]!;
-    const joinDatasetId = seededDatasets["Customers and Orders"]!;
+    // 5. Seed all 156 Exercises & Test Cases
+    console.log("\n✏️  Seeding 156 exercises and computing expected outputs...");
+    const topicPositionCounter: Record<string, number> = {};
+    let createdCount = 0;
+    let updatedCount = 0;
 
-    const sampleExercises = [
-      // Lesson 1 Exercises
-      {
-        lesson_id: seededLessons["intro-to-select"]!,
-        dataset_id: empDatasetId,
-        question: "Select all columns and all records from the `employees` table to inspect the available data.",
-        expected_output: [
-          { id: 1, name: "John Doe", department: "Engineering", salary: 85000, hire_date: "2021-03-15" },
-          { id: 2, name: "Jane Smith", department: "Engineering", salary: 95000, hire_date: "2020-06-01" },
-          { id: 3, name: "Michael Brown", department: "Marketing", salary: 62000, hire_date: "2019-11-20" },
-          { id: 4, name: "Emily Davis", department: "Marketing", salary: 58000, hire_date: "2022-01-10" },
-          { id: 5, name: "David Wilson", department: "HR", salary: 55000, hire_date: "2018-04-23" },
-          { id: 6, name: "Sarah Johnson", department: "HR", salary: 60000, hire_date: "2020-09-12" },
-          { id: 7, name: "Robert Taylor", department: "Sales", salary: 72000, hire_date: "2021-08-30" },
-          { id: 8, name: "Olivia Martinez", department: "Sales", salary: 68000, hire_date: "2022-05-14" },
-        ],
-        position: 1,
-      },
-      {
-        lesson_id: seededLessons["intro-to-select"]!,
-        dataset_id: empDatasetId,
-        question: "Retrieve only the `name` and `department` of all employees.",
-        expected_output: [
-          { name: "John Doe", department: "Engineering" },
-          { name: "Jane Smith", department: "Engineering" },
-          { name: "Michael Brown", department: "Marketing" },
-          { name: "Emily Davis", department: "Marketing" },
-          { name: "David Wilson", department: "HR" },
-          { name: "Sarah Johnson", department: "HR" },
-          { name: "Robert Taylor", department: "Sales" },
-          { name: "Olivia Martinez", department: "Sales" },
-        ],
-        position: 2,
-      },
+    for (let i = 0; i < questions.length; i++) {
+      const q = questions[i]!;
+      const lessonId = seededLessons[q.topic]!;
+      topicPositionCounter[q.topic] = (topicPositionCounter[q.topic] || 0) + 1;
+      const positionInLesson = topicPositionCounter[q.topic]!;
 
-      // Lesson 2 Exercises
-      {
-        lesson_id: seededLessons["filtering-with-where"]!,
-        dataset_id: empDatasetId,
-        question: "Find all employees who work in the 'Engineering' department. Select all columns.",
-        expected_output: [
-          { id: 1, name: "John Doe", department: "Engineering", salary: 85000, hire_date: "2021-03-15" },
-          { id: 2, name: "Jane Smith", department: "Engineering", salary: 95000, hire_date: "2020-06-01" },
-        ],
-        position: 1,
-      },
-      {
-        lesson_id: seededLessons["filtering-with-where"]!,
-        dataset_id: empDatasetId,
-        question: "Find the name and salary of all employees earning more than $70,000.",
-        expected_output: [
-          { name: "John Doe", salary: 85000 },
-          { name: "Jane Smith", salary: 95000 },
-          { name: "Robert Taylor", salary: 72000 },
-        ],
-        position: 2,
-      },
+      const pgSolutionSql = toPostgresSql(q.sol);
+      const datasetName = detectDatasetName(pgSolutionSql);
+      const datasetId = seededDatasets[datasetName]!;
+      const exerciseSlug = slugify(q.title);
+      const cleanQuestion = cleanPromptHtml(q.prompt);
+      const difficulty = getTopicDifficulty(q.topic);
+      const explanation = q.hint
+        ? `${q.hint} Solution approach for ${q.topic}: review the SELECT columns, joins/filters, and ordering requirements.`
+        : `Practice exercise for ${q.topic}.`;
 
-      // Lesson 3 Exercises
-      {
-        lesson_id: seededLessons["sorting-with-order-by"]!,
-        dataset_id: prodDatasetId,
-        question: "List all products ordered by `price` from highest to lowest (descending). Display `name` and `price`.",
-        expected_output: [
-          { name: "Mechanical Keyboard", price: "89.99" },
-          { name: "Desk Lamp", price: "34.99" },
-          { name: "Wireless Mouse", price: "29.99" },
-          { name: "Stainless Steel Water Bottle", price: "24.99" },
-          { name: "Coffee Mug", price: "14.99" },
-          { name: "USB-C Cable", price: "12.99" },
-          { name: "Notebook & Pen Set", price: "9.99" },
-        ],
-        position: 1,
-      },
-      {
-        lesson_id: seededLessons["sorting-with-order-by"]!,
-        dataset_id: empDatasetId,
-        question: "List all employees ordered alphabetically by their `name` in ascending order. Display `name` and `department`.",
-        expected_output: [
-          { name: "David Wilson", department: "HR" },
-          { name: "Emily Davis", department: "Marketing" },
-          { name: "Jane Smith", department: "Engineering" },
-          { name: "John Doe", department: "Engineering" },
-          { name: "Michael Brown", department: "Marketing" },
-          { name: "Olivia Martinez", department: "Sales" },
-          { name: "Robert Taylor", department: "Sales" },
-          { name: "Sarah Johnson", department: "HR" },
-        ],
-        position: 2,
-      },
+      // Compute expected_output directly from PostgreSQL
+      const result = await pool.query(pgSolutionSql);
+      const expectedOutput = result.rows;
 
-      // Lesson 4 Exercises
-      {
-        lesson_id: seededLessons["sql-aggregations"]!,
-        dataset_id: empDatasetId,
-        question: "Count the total number of employees in the `employees` table. Name the resulting column `total_employees`.",
-        expected_output: [{ total_employees: 8 }],
-        position: 1,
-      },
-      {
-        lesson_id: seededLessons["sql-aggregations"]!,
-        dataset_id: prodDatasetId,
-        question: "Calculate the total inventory stock quantity across all products. Name the column `total_stock`.",
-        expected_output: [{ total_stock: 975 }],
-        position: 2,
-      },
-
-      // Lesson 5 Exercises
-      {
-        lesson_id: seededLessons["joining-tables-with-inner-join"]!,
-        dataset_id: joinDatasetId,
-        question: "Perform an INNER JOIN between `customers` and `orders` to retrieve each customer's `full_name`, `order_date`, and `total_amount`.",
-        expected_output: [
-          { full_name: "Alice Walker", order_date: "2023-01-15", total_amount: "120.50" },
-          { full_name: "Alice Walker", order_date: "2023-02-20", total_amount: "85.00" },
-          { full_name: "Bruno Silva", order_date: "2023-03-05", total_amount: "310.20" },
-          { full_name: "Chloe Dupont", order_date: "2023-04-12", total_amount: "45.90" },
-        ],
-        position: 1,
-      },
-    ];
-
-    for (const ex of sampleExercises) {
-      const [existing] = await db
+      const [existingEx] = await db
         .select()
         .from(exercises)
-        .where(
-          and(
-            eq(exercises.lesson_id, ex.lesson_id),
-            eq(exercises.position, ex.position)
-          )
-        );
+        .where(eq(exercises.slug, exerciseSlug));
 
-      if (!existing) {
-        await db.insert(exercises).values(ex);
-        console.log(`   + Created exercise #${ex.position} for lesson ID ${ex.lesson_id}`);
+      let exerciseId: number;
+      if (!existingEx) {
+        const [createdEx] = await db
+          .insert(exercises)
+          .values({
+            lesson_id: lessonId,
+            dataset_id: datasetId,
+            title: q.title,
+            slug: exerciseSlug,
+            question: cleanQuestion,
+            instructions: q.t100 ? "Top 100 SQL Interview Question" : null,
+            starter_sql: null,
+            hints: q.hint ? [q.hint] : [],
+            solution_sql: pgSolutionSql,
+            explanation,
+            exercise_type: "QUERY",
+            difficulty,
+            status: "PUBLISHED",
+            position: positionInLesson,
+          })
+          .returning();
+        exerciseId = createdEx!.id;
+        createdCount++;
       } else {
         await db
           .update(exercises)
           .set({
-            question: ex.question,
-            expected_output: ex.expected_output,
-            dataset_id: ex.dataset_id,
+            lesson_id: lessonId,
+            dataset_id: datasetId,
+            title: q.title,
+            question: cleanQuestion,
+            instructions: q.t100 ? "Top 100 SQL Interview Question" : null,
+            hints: q.hint ? [q.hint] : [],
+            solution_sql: pgSolutionSql,
+            explanation,
+            exercise_type: "QUERY",
+            difficulty,
+            status: "PUBLISHED",
+            position: positionInLesson,
+            updated_at: new Date(),
           })
-          .where(eq(exercises.id, existing.id));
-        console.log(`   = Updated exercise #${ex.position} for lesson ID ${ex.lesson_id}`);
+          .where(eq(exercises.id, existingEx.id));
+        exerciseId = existingEx.id;
+        updatedCount++;
+      }
+
+      // Upsert test case #1 for this exercise
+      const [existingTc] = await db
+        .select()
+        .from(exerciseTestCases)
+        .where(
+          and(
+            eq(exerciseTestCases.exercise_id, exerciseId),
+            eq(exerciseTestCases.position, 1)
+          )
+        );
+
+      if (!existingTc) {
+        await db.insert(exerciseTestCases).values({
+          exercise_id: exerciseId,
+          input_sql: null,
+          expected_output: expectedOutput,
+          expected_schema_state: null,
+          expected_data_state: null,
+          expected_error: null,
+          is_hidden: false,
+          order_sensitive: Boolean(q.order),
+          tolerant: Boolean(q.tolerant),
+          position: 1,
+        });
+      } else {
+        await db
+          .update(exerciseTestCases)
+          .set({
+            expected_output: expectedOutput,
+            order_sensitive: Boolean(q.order),
+            tolerant: Boolean(q.tolerant),
+          })
+          .where(eq(exerciseTestCases.id, existingTc.id));
       }
     }
 
-    console.log("\n🎉 Database seeded successfully! All tables, datasets, and beginner questions are ready.");
+    console.log(
+      `\n🎉 Database seeded successfully!\n` +
+        `   - Practice tables: ${allTableNames.length}\n` +
+        `   - Datasets: ${datasetConfigs.length}\n` +
+        `   - Lessons: ${uniqueTopics.length}\n` +
+        `   - Exercises: ${createdCount} created, ${updatedCount} updated (Total: ${questions.length})\n` +
+        `   - Test cases: ${questions.length}`
+    );
+
+    console.log("\n🌱 Seeding beginner SQL questions...");
+    await seedBeginnerQuestions();
   } catch (error) {
     console.error("\n❌ Error during database seeding:", error);
     process.exitCode = 1;
@@ -382,5 +587,4 @@ INSERT INTO orders (customer_id, order_date, total_amount) VALUES
   }
 }
 
-// Support conditional import or direct CLI execution
 seed();
