@@ -1,5 +1,24 @@
 import type { Request, Response } from "express";
-import { db, exercises, lessons, datasets, eq, ilike, and, or, asc, desc, sql } from "db";
+import {
+  db,
+  exercises,
+  exerciseTestCases,
+  lessons,
+  datasets,
+  eq,
+  ilike,
+  and,
+  or,
+  asc,
+  sql,
+} from "db";
+
+function slugify(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
 
 // GET /exercise or /exercises
 // Supports filters: lesson_id, search, limit, offset
@@ -18,10 +37,10 @@ export const getAllExercises = async (req: Request, res: Response): Promise<void
 
     if (typeof search === "string" && search.trim() !== "") {
       const term = `%${search.trim()}%`;
-      conditions.push(ilike(exercises.question, term));
+      conditions.push(or(ilike(exercises.title, term), ilike(exercises.question, term)));
     }
 
-    const queryLimit = limit ? Math.min(Math.max(1, Number(limit)), 100) : 50;
+    const queryLimit = limit ? Math.min(Math.max(1, Number(limit)), 200) : 50;
     const queryOffset = offset ? Math.max(0, Number(offset)) : 0;
 
     const query = db
@@ -29,10 +48,18 @@ export const getAllExercises = async (req: Request, res: Response): Promise<void
         id: exercises.id,
         lesson_id: exercises.lesson_id,
         dataset_id: exercises.dataset_id,
+        title: exercises.title,
+        slug: exercises.slug,
         question: exercises.question,
-        expected_output: exercises.expected_output,
+        instructions: exercises.instructions,
+        starter_sql: exercises.starter_sql,
+        hints: exercises.hints,
+        exercise_type: exercises.exercise_type,
+        difficulty: exercises.difficulty,
+        status: exercises.status,
         position: exercises.position,
         created_at: exercises.created_at,
+        updated_at: exercises.updated_at,
         lesson_title: lessons.title,
         lesson_difficulty: lessons.difficulty,
         dataset_name: datasets.name,
@@ -46,7 +73,7 @@ export const getAllExercises = async (req: Request, res: Response): Promise<void
     }
 
     const list = await query
-      .orderBy(asc(exercises.position))
+      .orderBy(asc(exercises.lesson_id), asc(exercises.position))
       .limit(queryLimit)
       .offset(queryOffset);
 
@@ -56,7 +83,6 @@ export const getAllExercises = async (req: Request, res: Response): Promise<void
       data: list,
     });
   } catch (error: any) {
-    console.error("Error fetching exercises:", error);
     res.status(500).json({ success: false, message: "Failed to fetch exercises", error: error.message });
   }
 };
@@ -75,10 +101,20 @@ export const getExerciseById = async (req: Request, res: Response): Promise<void
         id: exercises.id,
         lesson_id: exercises.lesson_id,
         dataset_id: exercises.dataset_id,
+        title: exercises.title,
+        slug: exercises.slug,
         question: exercises.question,
-        expected_output: exercises.expected_output,
+        instructions: exercises.instructions,
+        starter_sql: exercises.starter_sql,
+        hints: exercises.hints,
+        solution_sql: exercises.solution_sql,
+        explanation: exercises.explanation,
+        exercise_type: exercises.exercise_type,
+        difficulty: exercises.difficulty,
+        status: exercises.status,
         position: exercises.position,
         created_at: exercises.created_at,
+        updated_at: exercises.updated_at,
         lesson_title: lessons.title,
         lesson_slug: lessons.slug,
         lesson_difficulty: lessons.difficulty,
@@ -96,16 +132,40 @@ export const getExerciseById = async (req: Request, res: Response): Promise<void
       return;
     }
 
+    const testCases = await db
+      .select({
+        id: exerciseTestCases.id,
+        expected_output: exerciseTestCases.expected_output,
+        order_sensitive: exerciseTestCases.order_sensitive,
+        tolerant: exerciseTestCases.tolerant,
+        position: exerciseTestCases.position,
+      })
+      .from(exerciseTestCases)
+      .where(and(eq(exerciseTestCases.exercise_id, id), eq(exerciseTestCases.is_hidden, false)))
+      .orderBy(asc(exerciseTestCases.position));
+
     res.status(200).json({
       success: true,
       data: {
         id: exercise.id,
         lesson_id: exercise.lesson_id,
         dataset_id: exercise.dataset_id,
+        title: exercise.title,
+        slug: exercise.slug,
         question: exercise.question,
-        expected_output: exercise.expected_output,
+        instructions: exercise.instructions,
+        starter_sql: exercise.starter_sql,
+        hints: exercise.hints,
+        solution_sql: exercise.solution_sql,
+        explanation: exercise.explanation,
+        exercise_type: exercise.exercise_type,
+        difficulty: exercise.difficulty,
+        status: exercise.status,
+        expected_output: testCases[0]?.expected_output ?? null,
+        test_cases: testCases,
         position: exercise.position,
         created_at: exercise.created_at,
+        updated_at: exercise.updated_at,
         lesson: {
           id: exercise.lesson_id,
           title: exercise.lesson_title,
@@ -123,7 +183,6 @@ export const getExerciseById = async (req: Request, res: Response): Promise<void
       },
     });
   } catch (error: any) {
-    console.error("Error fetching exercise:", error);
     res.status(500).json({ success: false, message: "Failed to fetch exercise", error: error.message });
   }
 };
@@ -148,10 +207,18 @@ export const getExercisesByLessonId = async (req: Request, res: Response): Promi
         id: exercises.id,
         lesson_id: exercises.lesson_id,
         dataset_id: exercises.dataset_id,
+        title: exercises.title,
+        slug: exercises.slug,
         question: exercises.question,
-        expected_output: exercises.expected_output,
+        instructions: exercises.instructions,
+        starter_sql: exercises.starter_sql,
+        hints: exercises.hints,
+        exercise_type: exercises.exercise_type,
+        difficulty: exercises.difficulty,
+        status: exercises.status,
         position: exercises.position,
         created_at: exercises.created_at,
+        updated_at: exercises.updated_at,
         dataset_name: datasets.name,
         dataset_description: datasets.description,
         dataset_seed_sql: datasets.seed_sql,
@@ -173,7 +240,6 @@ export const getExercisesByLessonId = async (req: Request, res: Response): Promi
       data: list,
     });
   } catch (error: any) {
-    console.error("Error fetching lesson exercises:", error);
     res.status(500).json({ success: false, message: "Failed to fetch lesson exercises", error: error.message });
   }
 };
@@ -191,6 +257,7 @@ export const getExerciseDatasetData = async (req: Request, res: Response): Promi
       .select({
         id: exercises.id,
         dataset_id: exercises.dataset_id,
+        title: exercises.title,
         question: exercises.question,
         dataset_name: datasets.name,
         dataset_description: datasets.description,
@@ -218,6 +285,7 @@ export const getExerciseDatasetData = async (req: Request, res: Response): Promi
     res.status(200).json({
       success: true,
       exercise_id: id,
+      title: exercise.title,
       question: exercise.question,
       dataset: {
         id: exercise.dataset_id,
@@ -227,7 +295,6 @@ export const getExerciseDatasetData = async (req: Request, res: Response): Promi
       },
     });
   } catch (error: any) {
-    console.error("Error fetching exercise dataset data:", error);
     res.status(500).json({ success: false, message: "Failed to fetch dataset data", error: error.message });
   }
 };
@@ -235,10 +302,33 @@ export const getExerciseDatasetData = async (req: Request, res: Response): Promi
 // POST /exercise or /exercises
 export const createExercise = async (req: Request, res: Response): Promise<void> => {
   try {
-    const { lesson_id, dataset_id, question, expected_output, position } = req.body;
+    const {
+      lesson_id,
+      dataset_id,
+      title,
+      slug,
+      question,
+      instructions,
+      starter_sql,
+      hints,
+      solution_sql,
+      explanation,
+      exercise_type,
+      difficulty,
+      status,
+      expected_output,
+      order_sensitive,
+      tolerant,
+      position,
+    } = req.body;
 
     if (!lesson_id || typeof lesson_id !== "number") {
       res.status(400).json({ success: false, message: "lesson_id is required and must be a number" });
+      return;
+    }
+
+    if (!title || typeof title !== "string" || title.trim() === "") {
+      res.status(400).json({ success: false, message: "title is required and must be a non-empty string" });
       return;
     }
 
@@ -247,14 +337,22 @@ export const createExercise = async (req: Request, res: Response): Promise<void>
       return;
     }
 
-    // Verify lesson exists
+    if (!solution_sql || typeof solution_sql !== "string" || solution_sql.trim() === "") {
+      res.status(400).json({ success: false, message: "solution_sql is required and must be a non-empty string" });
+      return;
+    }
+
+    if (!explanation || typeof explanation !== "string" || explanation.trim() === "") {
+      res.status(400).json({ success: false, message: "explanation is required and must be a non-empty string" });
+      return;
+    }
+
     const [lesson] = await db.select().from(lessons).where(eq(lessons.id, lesson_id));
     if (!lesson) {
       res.status(404).json({ success: false, message: `Lesson with ID ${lesson_id} not found` });
       return;
     }
 
-    // Verify dataset exists if provided
     if (dataset_id) {
       const [dataset] = await db.select().from(datasets).where(eq(datasets.id, dataset_id));
       if (!dataset) {
@@ -272,24 +370,54 @@ export const createExercise = async (req: Request, res: Response): Promise<void>
       finalPosition = Number(maxPos?.max ?? 0) + 1;
     }
 
+    const finalSlug = slug && typeof slug === "string" && slug.trim() !== ""
+      ? slugify(slug)
+      : slugify(title.trim());
+
     const [created] = await db
       .insert(exercises)
       .values({
         lesson_id,
         dataset_id: dataset_id || null,
+        title: title.trim(),
+        slug: finalSlug,
         question: question.trim(),
-        expected_output: expected_output ?? null,
+        instructions: instructions ?? null,
+        starter_sql: starter_sql ?? null,
+        hints: Array.isArray(hints) ? hints : null,
+        solution_sql: solution_sql.trim(),
+        explanation: explanation.trim(),
+        exercise_type: exercise_type || "QUERY",
+        difficulty: difficulty || "EASY",
+        status: status || "PUBLISHED",
         position: finalPosition,
       })
       .returning();
 
+    let createdTestCase = null;
+    if (created && expected_output !== undefined) {
+      const [tc] = await db
+        .insert(exerciseTestCases)
+        .values({
+          exercise_id: created.id,
+          expected_output,
+          order_sensitive: Boolean(order_sensitive),
+          tolerant: Boolean(tolerant),
+          position: 1,
+        })
+        .returning();
+      createdTestCase = tc ?? null;
+    }
+
     res.status(201).json({
       success: true,
       message: "Exercise created successfully",
-      data: created,
+      data: {
+        ...created,
+        test_case: createdTestCase,
+      },
     });
   } catch (error: any) {
-    console.error("Error creating exercise:", error);
     res.status(500).json({ success: false, message: "Failed to create exercise", error: error.message });
   }
 };
@@ -303,18 +431,25 @@ export const updateExercise = async (req: Request, res: Response): Promise<void>
       return;
     }
 
-    const { lesson_id, dataset_id, question, expected_output, position } = req.body;
-
-    if (
-      lesson_id === undefined &&
-      dataset_id === undefined &&
-      question === undefined &&
-      expected_output === undefined &&
-      position === undefined
-    ) {
-      res.status(400).json({ success: false, message: "At least one field must be provided for update" });
-      return;
-    }
+    const {
+      lesson_id,
+      dataset_id,
+      title,
+      slug,
+      question,
+      instructions,
+      starter_sql,
+      hints,
+      solution_sql,
+      explanation,
+      exercise_type,
+      difficulty,
+      status,
+      expected_output,
+      order_sensitive,
+      tolerant,
+      position,
+    } = req.body;
 
     const [existing] = await db.select().from(exercises).where(eq(exercises.id, id));
     if (!existing) {
@@ -344,6 +479,8 @@ export const updateExercise = async (req: Request, res: Response): Promise<void>
       updateData.dataset_id = dataset_id;
     }
 
+    if (title !== undefined) updateData.title = String(title).trim();
+    if (slug !== undefined) updateData.slug = slugify(String(slug));
     if (question !== undefined) {
       if (typeof question !== "string" || question.trim() === "") {
         res.status(400).json({ success: false, message: "question must be a non-empty string" });
@@ -351,10 +488,14 @@ export const updateExercise = async (req: Request, res: Response): Promise<void>
       }
       updateData.question = question.trim();
     }
-
-    if (expected_output !== undefined) {
-      updateData.expected_output = expected_output;
-    }
+    if (instructions !== undefined) updateData.instructions = instructions;
+    if (starter_sql !== undefined) updateData.starter_sql = starter_sql;
+    if (hints !== undefined) updateData.hints = hints;
+    if (solution_sql !== undefined) updateData.solution_sql = String(solution_sql).trim();
+    if (explanation !== undefined) updateData.explanation = String(explanation).trim();
+    if (exercise_type !== undefined) updateData.exercise_type = exercise_type;
+    if (difficulty !== undefined) updateData.difficulty = difficulty;
+    if (status !== undefined) updateData.status = status;
 
     if (position !== undefined) {
       const posNum = Number(position);
@@ -365,11 +506,42 @@ export const updateExercise = async (req: Request, res: Response): Promise<void>
       updateData.position = posNum;
     }
 
-    const [updated] = await db
-      .update(exercises)
-      .set(updateData)
-      .where(eq(exercises.id, id))
-      .returning();
+    let updated = existing;
+    if (Object.keys(updateData).length > 0) {
+      updateData.updated_at = new Date();
+      const [resRow] = await db
+        .update(exercises)
+        .set(updateData)
+        .where(eq(exercises.id, id))
+        .returning();
+      if (resRow) updated = resRow;
+    }
+
+    if (expected_output !== undefined || order_sensitive !== undefined || tolerant !== undefined) {
+      const [existingTc] = await db
+        .select()
+        .from(exerciseTestCases)
+        .where(and(eq(exerciseTestCases.exercise_id, id), eq(exerciseTestCases.position, 1)));
+
+      if (existingTc) {
+        await db
+          .update(exerciseTestCases)
+          .set({
+            ...(expected_output !== undefined ? { expected_output } : {}),
+            ...(order_sensitive !== undefined ? { order_sensitive: Boolean(order_sensitive) } : {}),
+            ...(tolerant !== undefined ? { tolerant: Boolean(tolerant) } : {}),
+          })
+          .where(eq(exerciseTestCases.id, existingTc.id));
+      } else if (expected_output !== undefined) {
+        await db.insert(exerciseTestCases).values({
+          exercise_id: id,
+          expected_output,
+          order_sensitive: Boolean(order_sensitive),
+          tolerant: Boolean(tolerant),
+          position: 1,
+        });
+      }
+    }
 
     res.status(200).json({
       success: true,
@@ -377,7 +549,6 @@ export const updateExercise = async (req: Request, res: Response): Promise<void>
       data: updated,
     });
   } catch (error: any) {
-    console.error("Error updating exercise:", error);
     res.status(500).json({ success: false, message: "Failed to update exercise", error: error.message });
   }
 };
@@ -404,7 +575,6 @@ export const deleteExercise = async (req: Request, res: Response): Promise<void>
       data: deleted,
     });
   } catch (error: any) {
-    console.error("Error deleting exercise:", error);
     res.status(500).json({ success: false, message: "Failed to delete exercise", error: error.message });
   }
 };

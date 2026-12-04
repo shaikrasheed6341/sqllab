@@ -61,7 +61,6 @@ export const getAllLessons = async (req: Request, res: Response): Promise<void> 
       data: list
     });
   } catch (error: any) {
-    console.error("Error fetching lessons:", error);
     res.status(500).json({ success: false, message: "Failed to fetch lessons", error: error.message });
   }
 };
@@ -84,7 +83,6 @@ export const getLessonById = async (req: Request, res: Response): Promise<void> 
 
     res.status(200).json({ success: true, data: foundLesson });
   } catch (error: any) {
-    console.error("Error fetching lesson:", error);
     res.status(500).json({ success: false, message: "Failed to fetch lesson", error: error.message });
   }
 };
@@ -110,7 +108,7 @@ export const getLessonBySlug = async (req: Request, res: Response): Promise<void
 
     res.status(200).json({ success: true, data: foundLesson });
   } catch (error: any) {
-    console.error("Error fetching lesson by slug:", error);
+        
     res.status(500).json({ success: false, message: "Failed to fetch lesson", error: error.message });
   }
 };
@@ -142,8 +140,7 @@ export const getLessonExercises = async (req: Request, res: Response): Promise<v
       data: exerciseList
     });
   } catch (error: any) {
-    console.error("Error fetching lesson exercises:", error);
-    res.status(500).json({ success: false, message: "Failed to fetch lesson exercises", error: error.message });
+      res.status(500).json({ success: false, message: "Failed to fetch lesson exercises", error: error.message });
   }
 };
 
@@ -226,7 +223,6 @@ export const createLesson = async (req: Request, res: Response): Promise<void> =
       data: newLesson
     });
   } catch (error: any) {
-    console.error("Error creating lesson:", error);
     if (error.code === "23505") {
       res.status(409).json({ success: false, message: "A lesson with this title or slug already exists" });
       return;
@@ -352,7 +348,6 @@ export const updateLesson = async (req: Request, res: Response): Promise<void> =
       data: updatedLesson
     });
   } catch (error: any) {
-    console.error("Error updating lesson:", error);
     if (error.code === "23505") {
       res.status(409).json({ success: false, message: "A lesson with this title or slug already exists" });
       return;
@@ -383,7 +378,6 @@ export const deleteLesson = async (req: Request, res: Response): Promise<void> =
       data: deletedLesson
     });
   } catch (error: any) {
-    console.error("Error deleting lesson:", error);
     res.status(500).json({ success: false, message: "Failed to delete lesson", error: error.message });
   }
 };

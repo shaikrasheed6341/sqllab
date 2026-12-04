@@ -4,7 +4,10 @@ import { submissionQueue } from "../bullmq/queue.js";
 import redis from "../config/redis.js";
 // POST /sudmitted or POST /submission
 export const sudmitted = async (req: Request, res: Response) => {
-  const { user_id, exercise_id, submitted_sql, status, execution_time_ms } = req.body;
+  const user_id = req.body?.userId ?? req.body?.user_id;
+  const exercise_id = req.body?.exerciseId ?? req.body?.exercise_id;
+  const submitted_sql = req.body?.submittedSql ?? req.body?.submitted_sql;
+  let createdSubmissionId: string | undefined;
   try {
     // 1. Check if required fields exist
     if (user_id === undefined || user_id === null || user_id === "") {
@@ -62,27 +65,14 @@ export const sudmitted = async (req: Request, res: Response) => {
       });
     }
 
-    // 4. Determine status (default to "PENDING")
-    const submissionStatus = status && typeof status === "string" && status.trim() !== ""
-      ? status.trim().toUpperCase()
-      : "PENDING";
-
-    const executionTime = execution_time_ms !== undefined && !isNaN(Number(execution_time_ms))
-      ? Number(execution_time_ms)
-      : null;
-
-
-
-
-
-    // 5. inserting the new subdmiteed
+    // Create the durable record before enqueueing; the ID is the stable polling key.
     const [newSubmission] = await db
       .insert(submissions)
       .values({
         user_id: userIdNum,
         exercise_id: exerciseIdNum,
         submitted_sql: submitted_sql.trim(),
-        status: "PENDING",
+        status: "QUEUED",
         execution_time_ms: null,
       })
       .returning();
@@ -95,24 +85,33 @@ export const sudmitted = async (req: Request, res: Response) => {
         message: "Failed to create submission in database",
       });
     }
+    createdSubmissionId = newSubmission.id;
     console.log("New submission created:", newSubmission);
 
     // Now TypeScript knows all properties exist!
-    const job = await submissionQueue.add("evaluationsubmission", {
+    await submissionQueue.add("evaluationsubmission", {
       submission_id: newSubmission.id,
       exercise_id: newSubmission.exercise_id,
       user_id: newSubmission.user_id,
-      submitted_sql: submitted_sql,
+      submitted_sql: submitted_sql.trim(),
+    }, {
+      jobId: newSubmission.id,
     });
 
 
-    return res.status(201).json({
+    return res.status(202).json({
       success: true,
-      message: "Submission created successfully",
-      data: newSubmission,
+      submissionId: newSubmission.id,
+      status: "QUEUED",
+      data: { ...newSubmission, status: "QUEUED" },
     });
   } catch (error: any) {
     console.error("Submission error:", error);
+    if (createdSubmissionId) {
+      await db.update(submissions)
+        .set({ status: "FAILED", error_message: "Unable to enqueue submission" })
+        .where(eq(submissions.id, createdSubmissionId));
+    }
     return res.status(500).json({
       success: false,
       message: "Failed to submit code",
@@ -217,7 +216,7 @@ export const status = async (req: Request, res: Response) => {
 // GET /:id - get submission by UUID
 export const getSubmissionById = async (req: Request, res: Response) => {
   try {
-    const id = req.params.id;
+    const id = req.params.submissionId || req.params.id;
     if (!id || typeof id !== "string") {
       return res.status(400).json({ success: false, message: "Submission ID is required" });
     }
@@ -231,7 +230,15 @@ export const getSubmissionById = async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, message: "Submission not found" });
     }
 
-    return res.status(200).json({ success: true, data: submission });
+    return res.status(200).json({
+      success: true,
+      submissionId: submission.id,
+      status: submission.status,
+      output: submission.actual_output,
+      error: submission.error_message,
+      executionTimeMs: submission.execution_time_ms,
+      data: submission,
+    });
   } catch (error: any) {
     console.error("Error fetching submission:", error);
     return res.status(500).json({ success: false, message: "Failed to fetch submission", error: error.message });
