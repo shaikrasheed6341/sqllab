@@ -114,6 +114,10 @@ async function ensureLesson(data: {
     })
     .returning();
 
+  if (!created) {
+    throw new Error(`Failed to create lesson: ${data.slug}`);
+  }
+
   return created;
 }
 
@@ -138,6 +142,10 @@ async function ensureDataset(data: {
       asset_url: null
     })
     .returning();
+
+  if (!created) {
+    throw new Error(`Failed to create dataset: ${data.name}`);
+  }
 
   return created;
 }
@@ -918,10 +926,20 @@ export async function seedBeginnerQuestions() {
       .from(exercises)
       .where(eq(exercises.slug, exerciseData.slug));
 
-    const exerciseId = existing?.id ?? (await db
-      .insert(exercises)
-      .values(exerciseData)
-      .returning({ id: exercises.id }))[0]?.id;
+    const exerciseId = existing
+      ? (
+          await db
+            .update(exercises)
+            .set(exerciseData)
+            .where(eq(exercises.id, existing.id))
+            .returning({ id: exercises.id })
+        )[0]?.id
+      : (
+          await db
+            .insert(exercises)
+            .values(exerciseData)
+            .returning({ id: exercises.id })
+        )[0]?.id;
 
     if (!exerciseId) {
       throw new Error(`Failed to seed exercise: ${exerciseData.slug}`);
